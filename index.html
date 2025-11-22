@@ -1,0 +1,546 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>The Entropy Button v2.0</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=VT323&display=swap');
+
+        body, html {
+            margin: 0;
+            padding: 0;
+            width: 100%;
+            height: 100%;
+            overflow: hidden;
+            background-color: #050505;
+            font-family: 'VT323', monospace;
+            touch-action: none;
+            cursor: crosshair;
+        }
+
+        #canvas-container {
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            z-index: 1;
+        }
+
+        #ui-layer {
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            z-index: 10;
+            pointer-events: none;
+            display: flex;
+            flex-direction: column;
+            justify-content: center;
+            align-items: center;
+        }
+
+        .interactive {
+            pointer-events: auto;
+        }
+
+        .glitch {
+            position: relative;
+            animation: glitch-anim 2.5s infinite linear alternate-reverse;
+        }
+        
+        @keyframes glitch-anim {
+            0% { text-shadow: -2px 0 #ff00c1, 2px 0 #3498db; }
+            25% { text-shadow: 2px 0 #ff00c1, -2px 0 #3498db; }
+            50% { text-shadow: -1px 0 #ff00c1, 1px 0 #3498db; }
+            75% { text-shadow: 1px 0 #ff00c1, -1px 0 #3498db; }
+            100% { text-shadow: -2px 0 #ff00c1, 2px 0 #3498db; }
+        }
+
+        .scanline {
+            width: 100%;
+            height: 100px;
+            z-index: 20;
+            background: linear-gradient(0deg, rgba(0,0,0,0) 0%, rgba(255, 255, 255, 0.1) 50%, rgba(0,0,0,0) 100%);
+            opacity: 0.1;
+            position: absolute;
+            bottom: 100%;
+            animation: scanline 10s linear infinite;
+            pointer-events: none;
+        }
+
+        @keyframes scanline {
+            0% { bottom: 100%; }
+            100% { bottom: -100px; }
+        }
+
+        .hud-text {
+            font-size: 24px;
+            color: #00ff41;
+            text-shadow: 0 0 5px #00ff41;
+            position: absolute;
+            top: 20px;
+            left: 20px;
+        }
+
+        .ability-bar {
+            position: absolute;
+            bottom: 20px;
+            left: 50%;
+            transform: translateX(-50%);
+            width: 200px;
+            height: 10px;
+            background: #333;
+            border: 1px solid #555;
+            border-radius: 5px;
+            overflow: hidden;
+        }
+        
+        #shockwave-fill {
+            width: 100%;
+            height: 100%;
+            background: #00ffff;
+            box-shadow: 0 0 10px #00ffff;
+            transition: width 0.1s linear;
+        }
+
+        /* CRT Vignette */
+        .vignette {
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            box-shadow: inset 0 0 150px rgba(0,0,0,0.9);
+            pointer-events: none;
+            z-index: 5;
+        }
+    </style>
+</head>
+<body>
+
+    <div class="scanline"></div>
+    <div class="vignette"></div>
+
+    <div id="canvas-container">
+        <canvas id="gameCanvas"></canvas>
+    </div>
+
+    <!-- HUD (Only visible during game) -->
+    <div id="hud" class="hidden z-20 pointer-events-none">
+        <div class="hud-text">INTEGRITY: <span id="score-display">0</span>%</div>
+        <div class="ability-bar">
+            <div id="shockwave-fill"></div>
+        </div>
+        <div class="absolute bottom-10 w-full text-center text-cyan-500 text-sm animate-pulse">
+            TAP / CLICK TO SHOCKWAVE
+        </div>
+    </div>
+
+    <div id="ui-layer">
+        <!-- Narrator -->
+        <div id="narrator-box" class="absolute top-16 w-11/12 max-w-md p-4 bg-black/80 border border-green-500 text-green-500 text-xl text-center hidden interactive shadow-[0_0_15px_rgba(0,255,65,0.3)] transform transition-transform duration-100">
+            <span id="narrator-text">System Initialized.</span>
+        </div>
+
+        <!-- Intro -->
+        <div id="intro-screen" class="text-center interactive z-50">
+            <h1 class="text-6xl md:text-8xl mb-2 font-bold text-white glitch tracking-tighter">ENTROPY<span class="text-pink-500">.JS</span></h1>
+            <p class="text-cyan-400 mb-10 text-xl tracking-widest uppercase">Reality Engine v2.0</p>
+            <button id="start-btn" class="bg-transparent border-2 border-pink-500 text-pink-500 hover:bg-pink-500 hover:text-white hover:shadow-[0_0_30px_#ff0055] font-bold py-4 px-10 rounded-sm text-2xl transition-all duration-300 uppercase">
+                Initialize Chaos
+            </button>
+        </div>
+
+        <!-- Game Over -->
+        <div id="game-over-screen" class="text-center interactive hidden z-50 bg-black/90 p-10 rounded border border-red-500 shadow-[0_0_50px_rgba(255,0,0,0.5)]">
+            <h1 class="text-6xl mb-4 font-bold text-red-600 glitch">SYSTEM FAILURE</h1>
+            <p id="final-score" class="text-white text-3xl mb-6">Integrity Lost</p>
+            <p id="insult-text" class="text-gray-400 text-xl mb-8 italic max-w-md">"..."</p>
+            <button id="restart-btn" class="border border-green-500 text-green-500 hover:bg-green-500 hover:text-black font-bold py-3 px-8 rounded text-xl transition-colors uppercase">
+                Recompile
+            </button>
+        </div>
+    </div>
+
+    <script>
+        /**
+         * ENTROPY ENGINE 2.0
+         * Features: Grid warping, Shockwaves, Object Pooling, Delta-Time physics
+         */
+
+        const canvas = document.getElementById('gameCanvas');
+        const ctx = canvas.getContext('2d', { alpha: false }); // Optimize for no transparency on base canvas
+        
+        // UI Elements
+        const ui = {
+            startBtn: document.getElementById('start-btn'),
+            restartBtn: document.getElementById('restart-btn'),
+            intro: document.getElementById('intro-screen'),
+            gameOver: document.getElementById('game-over-screen'),
+            narratorBox: document.getElementById('narrator-box'),
+            narratorText: document.getElementById('narrator-text'),
+            hud: document.getElementById('hud'),
+            score: document.getElementById('score-display'),
+            shockwaveBar: document.getElementById('shockwave-fill')
+        };
+
+        // Game State
+        const state = {
+            active: false,
+            width: 0,
+            height: 0,
+            score: 0,
+            particles: [],
+            enemies: [],
+            floatingTexts: [],
+            shockwaves: [], // Visual rings
+            mouse: { x: 0, y: 0 },
+            lastTime: 0,
+            shockwaveCharge: 100,
+            frameCount: 0,
+            gridPoints: []
+        };
+
+        const config = {
+            colors: ['#00ff41', '#4DFF88', '#00CC33'],
+            enemyColor: '#FF0055',
+            playerColor: '#00FFFF',
+            gridColor: 'rgba(0, 255, 65, 0.15)',
+            shockwaveCost: 100,
+            shockwaveRecharge: 0.5 // per frame approx
+        };
+
+        const insults = [
+            "My 56k modem runs faster than your reflexes.",
+            "You broke the DOM. I hope you're happy.",
+            "Have you tried turning it off and on again?",
+            "I've seen loading spinners more exciting than this gameplay.",
+            "Error 418: I'm a teapot, and you're terrible.",
+            "Garbage Collection came for you early."
+        ];
+
+        // --- Audio System (Web Audio API) ---
+        const audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+        
+        function playSound(type) {
+            if (audioCtx.state === 'suspended') audioCtx.resume();
+            const osc = audioCtx.createOscillator();
+            const gain = audioCtx.createGain();
+            osc.connect(gain);
+            gain.connect(audioCtx.destination);
+            const now = audioCtx.currentTime;
+
+            switch(type) {
+                case 'collect':
+                    osc.type = 'sine';
+                    osc.frequency.setValueAtTime(800, now);
+                    osc.frequency.exponentialRampToValueAtTime(1200, now + 0.1);
+                    gain.gain.setValueAtTime(0.05, now);
+                    gain.gain.linearRampToValueAtTime(0, now + 0.1);
+                    osc.start(now);
+                    osc.stop(now + 0.1);
+                    break;
+                case 'shockwave':
+                    osc.type = 'sawtooth';
+                    osc.frequency.setValueAtTime(150, now);
+                    osc.frequency.exponentialRampToValueAtTime(0.01, now + 0.5);
+                    gain.gain.setValueAtTime(0.1, now);
+                    gain.gain.linearRampToValueAtTime(0, now + 0.5);
+                    osc.start(now);
+                    osc.stop(now + 0.5);
+                    break;
+                case 'die':
+                    osc.type = 'square';
+                    osc.frequency.setValueAtTime(100, now);
+                    osc.frequency.linearRampToValueAtTime(20, now + 0.5);
+                    gain.gain.setValueAtTime(0.2, now);
+                    gain.gain.linearRampToValueAtTime(0, now + 0.5);
+                    osc.start(now);
+                    osc.stop(now + 0.5);
+                    break;
+            }
+        }
+
+        // --- Grid System for Background ---
+        class GridPoint {
+            constructor(x, y) {
+                this.baseX = x;
+                this.baseY = y;
+                this.x = x;
+                this.y = y;
+            }
+            update() {
+                // Warp away from mouse
+                const dx = state.mouse.x - this.baseX;
+                const dy = state.mouse.y - this.baseY;
+                const dist = Math.sqrt(dx*dx + dy*dy);
+                const maxDist = 300;
+                
+                if (dist < maxDist) {
+                    const force = (maxDist - dist) / maxDist;
+                    // Push grid points away slightly
+                    this.x = this.baseX - (dx * force * 0.5);
+                    this.y = this.baseY - (dy * force * 0.5);
+                } else {
+                    // Return to base
+                    this.x += (this.baseX - this.x) * 0.1;
+                    this.y += (this.baseY - this.y) * 0.1;
+                }
+            }
+        }
+
+        function initGrid() {
+            state.gridPoints = [];
+            const spacing = 60;
+            for(let x = 0; x <= state.width + spacing; x += spacing) {
+                for(let y = 0; y <= state.height + spacing; y += spacing) {
+                    state.gridPoints.push(new GridPoint(x, y));
+                }
+            }
+        }
+
+        function drawGrid() {
+            ctx.strokeStyle = config.gridColor;
+            ctx.lineWidth = 1;
+            ctx.beginPath();
+            
+            // This is a simplified grid drawing for performance (dots instead of connected lines)
+            // Connecting lines is expensive in JS for high node count, but we can do simple lines
+            state.gridPoints.forEach(p => {
+                p.update();
+                ctx.moveTo(p.x, p.y);
+                ctx.arc(p.x, p.y, 1, 0, Math.PI*2);
+            });
+            ctx.stroke();
+        }
+
+        // --- Game Entities ---
+
+        class FloatingText {
+            constructor(x, y, text) {
+                this.x = x;
+                this.y = y;
+                this.text = text;
+                this.life = 1.0;
+                this.vy = -1;
+            }
+            update() {
+                this.y += this.vy;
+                this.life -= 0.02;
+            }
+            draw() {
+                ctx.globalAlpha = Math.max(0, this.life);
+                ctx.fillStyle = '#fff';
+                ctx.font = '20px VT323';
+                ctx.fillText(this.text, this.x, this.y);
+                ctx.globalAlpha = 1.0;
+            }
+        }
+
+        class Entity {
+            constructor(x, y, isEnemy) {
+                this.x = x;
+                this.y = y;
+                this.isEnemy = isEnemy;
+                this.vx = (Math.random() - 0.5) * (isEnemy ? 6 : 4);
+                this.vy = (Math.random() - 0.5) * (isEnemy ? 6 : 4);
+                this.size = isEnemy ? 6 : 3;
+                this.color = isEnemy ? config.enemyColor : config.colors[Math.floor(Math.random() * config.colors.length)];
+                this.markedForDeletion = false;
+            }
+
+            update(dt) {
+                // Bounds
+                if (this.x < 0 || this.x > state.width) this.vx *= -1;
+                if (this.y < 0 || this.y > state.height) this.vy *= -1;
+
+                this.x += this.vx;
+                this.y += this.vy;
+
+                // Interaction
+                const dx = state.mouse.x - this.x;
+                const dy = state.mouse.y - this.y;
+                const dist = Math.sqrt(dx*dx + dy*dy);
+
+                if (this.isEnemy) {
+                    // Chase Player
+                    if (dist < 400) {
+                        this.vx += (dx / dist) * 0.2;
+                        this.vy += (dy / dist) * 0.2;
+                    }
+                    // Limit Speed
+                    const speed = Math.sqrt(this.vx*this.vx + this.vy*this.vy);
+                    if(speed > 8) {
+                        this.vx = (this.vx/speed) * 8;
+                        this.vy = (this.vy/speed) * 8;
+                    }
+                    
+                    if (dist < 15) gameOver();
+                } else {
+                    // Collectible
+                    if (dist < 100) {
+                        this.vx += (dx / dist) * 0.8;
+                        this.vy += (dy / dist) * 0.8;
+                    }
+                    if (dist < 20) {
+                        this.markedForDeletion = true;
+                        state.score += 10;
+                        state.shockwaveCharge = Math.min(100, state.shockwaveCharge + 10);
+                        state.floatingTexts.push(new FloatingText(this.x, this.y, "+10"));
+                        playSound('collect');
+                        updateNarrator();
+                    }
+                }
+            }
+
+            draw() {
+                ctx.fillStyle = this.color;
+                ctx.fillRect(this.x - this.size/2, this.y - this.size/2, this.size, this.size);
+                
+                // Trail effect logic handled by the screen fade in main loop, 
+                // but we can add a glow for enemies
+                if(this.isEnemy) {
+                    ctx.shadowColor = this.color;
+                    ctx.shadowBlur = 10;
+                    ctx.fillRect(this.x - this.size/2, this.y - this.size/2, this.size, this.size);
+                    ctx.shadowBlur = 0;
+                }
+            }
+        }
+
+        class Shockwave {
+            constructor(x, y) {
+                this.x = x;
+                this.y = y;
+                this.radius = 1;
+                this.maxRadius = 300;
+                this.alpha = 0.8;
+            }
+            update() {
+                this.radius += 15;
+                this.alpha -= 0.04;
+            }
+            draw() {
+                ctx.save();
+                ctx.beginPath();
+                ctx.arc(this.x, this.y, this.radius, 0, Math.PI * 2);
+                ctx.strokeStyle = `rgba(0, 255, 255, ${this.alpha})`;
+                ctx.lineWidth = 5;
+                ctx.stroke();
+                ctx.restore();
+            }
+        }
+
+        // --- Core Functions ---
+
+        function resize() {
+            state.width = canvas.width = window.innerWidth;
+            state.height = canvas.height = window.innerHeight;
+            initGrid();
+        }
+
+        function triggerShockwave() {
+            if (!state.active) return;
+            if (state.shockwaveCharge >= 100) {
+                state.shockwaveCharge = 0;
+                state.shockwaves.push(new Shockwave(state.mouse.x, state.mouse.y));
+                playSound('shockwave');
+                
+                // Push enemies away
+                state.enemies.forEach(e => {
+                    const dx = e.x - state.mouse.x;
+                    const dy = e.y - state.mouse.y;
+                    const dist = Math.sqrt(dx*dx + dy*dy);
+                    if (dist < 300) {
+                        const force = 20;
+                        e.vx = (dx/dist) * force;
+                        e.vy = (dy/dist) * force;
+                    }
+                });
+            }
+        }
+
+        function spawnEnemy() {
+            // Spawn far away from player
+            let x, y;
+            do {
+                x = Math.random() * state.width;
+                y = Math.random() * state.height;
+            } while (Math.abs(x - state.mouse.x) < 300 && Math.abs(y - state.mouse.y) < 300);
+            
+            state.enemies.push(new Entity(x, y, true));
+        }
+
+        function spawnCollectible() {
+            state.particles.push(new Entity(Math.random() * state.width, Math.random() * state.height, false));
+        }
+
+        function updateNarrator() {
+            if (state.score > 0 && state.score % 200 === 0) {
+                const phrases = [
+                    "Stop clicking, you're hurting the pixels!",
+                    "Wow, number go up. Simple mind.",
+                    "I'm rooting for the red squares.",
+                    "Your browser is judging you."
+                ];
+                ui.narratorText.innerText = phrases[Math.floor(Math.random() * phrases.length)];
+                ui.narratorBox.classList.remove('hidden');
+                
+                // Shake the text box
+                ui.narratorBox.style.transform = `translate(${Math.random()*10-5}px, ${Math.random()*10-5}px)`;
+                setTimeout(() => ui.narratorBox.style.transform = 'translate(0,0)', 200);
+            }
+        }
+
+        function gameOver() {
+            state.active = false;
+            playSound('die');
+            ui.hud.classList.add('hidden');
+            ui.narratorBox.classList.add('hidden');
+            ui.gameOver.classList.remove('hidden');
+            document.getElementById('final-score').innerText = `Total Integrity: ${state.score}`;
+            document.getElementById('insult-text').innerText = insults[Math.floor(Math.random() * insults.length)];
+        }
+
+        function startGame() {
+            state.active = true;
+            state.score = 0;
+            state.shockwaveCharge = 100;
+            state.particles = [];
+            state.enemies = [];
+            state.floatingTexts = [];
+            state.shockwaves = [];
+            state.frameCount = 0;
+
+            ui.intro.classList.add('hidden');
+            ui.gameOver.classList.add('hidden');
+            ui.hud.classList.remove('hidden');
+            ui.narratorBox.classList.remove('hidden');
+            ui.narratorText.innerText = "Objective: Survive. Collect Green. Avoid Red.";
+
+            // Initial Spawn
+            for(let i=0; i<10; i++) spawnCollectible();
+
+            requestAnimationFrame(loop);
+        }
+
+        function loop(timestamp) {
+            if (!state.active) return;
+            
+            // Calculate Delta Time (not strictly used for all physics yet to keep "arcadey" feel, but good for frame counting)
+            const dt = (timestamp - state.lastTime) / 1000;
+            state.lastTime = timestamp;
+            state.frameCount++;
+
+            // Clear with trail effect
+            ctx.fillStyle = 'rgba(5, 5, 5, 0.25)'; // Higher opacity = shorter trails
+            ctx.fillRect(0, 0, state.width, state.height);
+
+            // Draw Background Grid
+            drawGrid();
+
+            // Rechar
